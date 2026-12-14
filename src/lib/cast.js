@@ -9,18 +9,13 @@ export function createCastLoader(host) {
     pending = new Promise((resolve, reject) => {
       let timer;
       let script;
-      let created = false;
       const previousCallback = host.__onGCastApiAvailable;
       const cleanup = () => {
         host.clearTimeout(timer);
         script?.removeEventListener('error', onError);
         if (host.__onGCastApiAvailable === onAvailable) host.__onGCastApiAvailable = previousCallback;
       };
-      const fail = message => {
-        cleanup();
-        if (created) script?.remove?.();
-        reject(new Error(message));
-      };
+      const fail = message => { cleanup(); reject(new Error(message)); };
       const onAvailable = available => {
         if (!available) return fail('Google Cast no está disponible en este navegador. Prueba con Chrome.');
         try {
@@ -34,19 +29,18 @@ export function createCastLoader(host) {
           }
           cleanup();
           resolve(context);
-        } catch { fail('No se pudo iniciar Google Cast. Vuelve a buscar la TV.'); }
+        } catch { fail('No se pudo iniciar Google Cast. Recarga la página para reintentar.'); }
       };
-      const onError = () => fail('No se pudo descargar Google Cast. Comprueba tu conexión y vuelve a buscar la TV.');
+      const onError = () => fail('No se pudo descargar Google Cast. Comprueba tu conexión y recarga la página.');
       if (host.cast?.framework?.CastContext && host.chrome?.cast?.media) {
         onAvailable(true);
         return;
       }
       host.__onGCastApiAvailable = onAvailable;
-      timer = host.setTimeout(() => fail('Google Cast no responde. Comprueba tu conexión y vuelve a buscar la TV.'), 12000);
+      timer = host.setTimeout(() => fail('Google Cast no responde. Comprueba tu conexión y recarga la página.'), 12000);
       script = host.document.getElementById('cast-sdk');
       if (!script) {
         script = host.document.createElement('script');
-        created = true;
         script.id = 'cast-sdk';
         script.src = SDK_URL;
         script.async = true;
@@ -54,10 +48,7 @@ export function createCastLoader(host) {
         host.document.head.appendChild(script);
       } else script.addEventListener('error', onError, { once: true });
     });
-    const attempt = pending;
-    // Keep fulfilled SDK configuration shared, but never poison the next user retry.
-    attempt.catch(() => { if (pending === attempt) pending = undefined; });
-    return attempt;
+    return pending;
   };
 }
 
