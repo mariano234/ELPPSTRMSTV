@@ -28,11 +28,32 @@ function remainingTime(video, window, position) {
   return null;
 }
 
+export function bufferedSpans(buffered, window) {
+  const spans = [];
+  if (!window || !buffered) return spans;
+  const length = window.end - window.start;
+  if (!(length > 0)) return spans;
+  for (let index = 0; index < buffered.length; index++) {
+    const start = Math.max(buffered.start(index), window.start);
+    const end = Math.min(buffered.end(index), window.end);
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      spans.push([
+        100 * (start - window.start) / length,
+        100 * (end - start) / length,
+      ]);
+    }
+  }
+  return spans;
+}
+
 export function addLiveTimeline(controls, video, signal) {
   const progress = document.createElement('div');
   progress.className = 'plyr__controls__item plyr__progress__container';
   const track = document.createElement('div');
   track.className = 'plyr__progress';
+  const buffer = document.createElement('div');
+  buffer.className = 'stream-live-buffer';
+  buffer.setAttribute('aria-hidden', 'true');
   const slider = document.createElement('input');
   slider.type = 'range';
   slider.min = '0';
@@ -44,11 +65,26 @@ export function addLiveTimeline(controls, video, signal) {
   time.className = 'plyr__controls__item plyr__time plyr__time--current';
   time.setAttribute('role', 'timer');
   time.setAttribute('aria-label', 'Tiempo restante del tramo disponible');
-  track.append(slider);
+  track.append(buffer, slider);
   progress.append(track);
   const mute = controls.querySelector(':scope > .plyr__volume, :scope > [data-plyr="mute"]');
   controls.insertBefore(progress, mute);
   controls.insertBefore(time, mute);
+
+  let previousSpans = '';
+  const drawBuffer = window => {
+    const spans = bufferedSpans(video.buffered, window);
+    const key = JSON.stringify(spans);
+    if (key === previousSpans) return;
+    previousSpans = key;
+    buffer.replaceChildren(...spans.map(([left, width]) => {
+      const range = document.createElement('span');
+      range.className = 'stream-live-buffer__range';
+      range.style.left = `${left}%`;
+      range.style.width = `${width}%`;
+      return range;
+    }));
+  };
 
   let editing = false;
   const show = (percentage, remaining) => {
@@ -59,6 +95,7 @@ export function addLiveTimeline(controls, video, signal) {
   const sync = () => {
     const window = seekableWindow(video);
     const position = video.currentTime;
+    drawBuffer(window);
     slider.disabled = !window;
     if (editing && window) return;
     if (!window) editing = false;
@@ -97,6 +134,7 @@ export function addLiveTimeline(controls, video, signal) {
   }
   video.addEventListener('emptied', () => {
     editing = false;
+    drawBuffer(null);
     slider.disabled = true;
     slider.value = 0;
     show(0, null);

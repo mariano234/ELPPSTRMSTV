@@ -60,6 +60,7 @@ function fixture(t) {
       if (url.pathname.endsWith('/users/@me')) return Response.json({ id: '501' });
       if (url.pathname.endsWith('/members/501')) {
         assert.equal(headers.get('Authorization'), `Bot ${env.BOT_TOKEN}`);
+        if (state.discordError) return Response.json({}, { status: 503 });
         return state.roles === null ? Response.json({}, { status: 404 }) : Response.json({ roles: state.roles });
       }
       if (url.pathname.endsWith('/channels/103/messages')) {
@@ -69,8 +70,16 @@ function fixture(t) {
     if (url.hostname === 'api.angelthump.com') {
       if (url.pathname === '/v3/users') return Response.json([{ id: 'fixture-video-user' }]);
       if (url.pathname === '/v3/streams/password') {
+        assert.equal(headers.get('identifier'), null);
         assert.equal(JSON.parse(options.body).password, env.ANGELTHUMP_PASSWORD);
-        return Response.json({}, { headers: { 'Set-Cookie': 'server-only-stream-session=fixture; Secure' } });
+        const cookieHeaders = new Headers();
+        if (state.multiSetCookie) {
+          cookieHeaders.append('Set-Cookie', '__cf_bm=edge-cookie; Path=/; HttpOnly');
+          cookieHeaders.append('Set-Cookie', 'server-only-stream-session=fixture; Secure');
+        } else {
+          cookieHeaders.set('Set-Cookie', 'server-only-stream-session=fixture; Secure');
+        }
+        return Response.json({}, { headers: cookieHeaders });
       }
     }
     if (url.hostname === 'vigor.angelthump.com') {
@@ -80,7 +89,10 @@ function fixture(t) {
           assert.equal(headers.get('Cookie'), `angelthump.sid=${env.ANGELTHUMP_SID || 'legacy-private-sid'}`);
           premiumTokens.add(token);
         } else if (url.pathname === '/elpintaunas/token' && env.ANGELTHUMP_PASSWORD) {
-          assert.equal(headers.get('Cookie'), 'server-only-stream-session=fixture');
+          const expected = state.multiSetCookie
+            ? '__cf_bm=edge-cookie; server-only-stream-session=fixture'
+            : 'server-only-stream-session=fixture';
+          assert.equal(headers.get('Cookie'), expected);
         }
         state.minted.push(token);
         return Response.json({ token, expires_in: 3600 });
@@ -89,8 +101,8 @@ function fixture(t) {
         const token = url.searchParams.get('token');
         assert.ok(state.minted.includes(token));
         if (token === state.rejected) return new Response('expired', { status: 403 });
-        if (state.redirect) return new Response(null, { status: 302, headers: { Location: 'https://unrelated.invalid/video' } });
-        const mediaHost = premiumTokens.has(token) ? 'nyc-patreon.angelthump.com' : 'sfo1.angelthump.com';
+        if (state.redirect) return new Response(null, { status: 302, headers: { Location: state.redirectTarget || 'https://unrelated.invalid/video' } });
+        const mediaHost = state.mediaHost || (premiumTokens.has(token) ? 'nyc-patreon.angelthump.com' : 'sfo1.angelthump.com');
         const variants = [
           `#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720\nhttps://${mediaHost}/${token}/high/index.m3u8`,
           `#EXT-X-STREAM-INF:BANDWIDTH=640000,RESOLUTION=640x360\nhttps://${mediaHost}/${token}/low/index.m3u8`,
@@ -99,7 +111,7 @@ function fixture(t) {
         return new Response(`#EXTM3U\n#EXT-X-DEFINE:NAME="private",VALUE="${token}"\n${variants.join('\n')}\n`);
       }
     }
-    if (['sfo1.angelthump.com', 'nyc1.angelthump.com', 'fra1.angelthump.com', 'nyc-patreon.angelthump.com'].includes(url.hostname)) {
+    if (url.hostname === '9a40194406d003ad5a5e2a29dfedec27.angelthump.com' || ['sfo1.angelthump.com', 'nyc1.angelthump.com', 'fra1.angelthump.com', 'nyc-patreon.angelthump.com'].includes(url.hostname)) {
       if (url.pathname.endsWith('/index.m3u8')) {
         if (url.hostname === 'sfo1.angelthump.com' && state.normalRefreshHost) {
           return new Response(null, { status: 302, headers: { Location: `https://${state.normalRefreshHost}${url.pathname}` } });
@@ -436,4 +448,55 @@ test('protected media rejects unrelated redirects, active HTML, tampered and exp
   assert.equal(await headers.text(), '');
   f.advance(11 * 60 * 1000);
   assert.equal((await f.media(segment)).status, 404);
+});
+
+test('dynamic AngelThump CDN subdomains are allowed while api and foreign hosts are rejected', async t => {
+  const f = fixture(t);
+  const cookie = await f.authenticate();
+  const grant = await f.permit(cookie, 'browser', 'normal');
+  f.state.mediaHost = '9a40194406d003ad5a5e2a29dfedec27.angelthump.com';
+  const master = await f.media(grant.source, { cookie });
+  assert.equal(master.status, 200);
+  const child = await f.media(lines(await master.text())[0], { cookie });
+  assert.equal(child.status, 200);
+  const segment = await f.media(lines(await child.text())[0], { cookie });
+  assert.equal(segment.status, 200);
+
+  for (const forbidden of [
+    'https://api.angelthump.com/hls/bad.m3u8',
+    'https://evil-angelthump.com/hls/bad.m3u8',
+    'https://unrelated.invalid/hls/bad.m3u8',
+  ]) {
+    f.state.redirect = true;
+    f.state.redirectTarget = forbidden;
+    const rejected = await f.media(grant.source, { cookie });
+    assert.equal(rejected.status, 502);
+  }
+});
+
+test('password mode preserves all Set-Cookie entries and does not send identifier to password API', async t => {
+  const f = fixture(t);
+  f.state.multiSetCookie = true;
+  const cookie = await f.authenticate();
+  const grant = await f.permit(cookie, 'browser', 'normal');
+  const master = await f.media(grant.source, { cookie });
+  assert.equal(master.status, 200);
+});
+
+test('immediate token rejection refreshes right away and Discord failures release the role lease', async t => {
+  const f = fixture(t);
+  const cookie = await f.authenticate();
+  const grant = await f.permit(cookie, 'cast');
+  assert.equal((await f.media(grant.source)).status, 200);
+  f.state.rejected = f.state.minted[0];
+  // No time advance: retry_at must be 0 after successful issuance.
+  assert.equal((await f.media(grant.source)).status, 200);
+  assert.equal(f.state.minted.length, 2);
+
+  f.advance(5 * 60 * 1000 + 1);
+  f.state.discordError = true;
+  assert.equal((await f.call(session, '/api/session', { cookie })).status, 503);
+  f.state.discordError = false;
+  // Immediate retry succeeds because the lease was cleared on error.
+  assert.equal((await f.call(session, '/api/session', { cookie })).status, 200);
 });

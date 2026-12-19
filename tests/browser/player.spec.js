@@ -94,6 +94,17 @@ async function fixtures(page, options = {}) {
   }));
   await page.route('https://ppstreams.test/**', async route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/api/library') {
+      if (options.libraryStatus && options.libraryStatus >= 400) {
+        return route.fulfill({ status: options.libraryStatus, json: { error: 'Biblioteca no disponible.' } });
+      }
+      return route.fulfill({
+        json: [
+          { id: 'movie-demo-2026', mediaType: 'movie', title: 'Película de prueba', year: '2026', quality: 'HD', language: 'ES', link: 'https://discord.com/channels/1/2/10' },
+          { id: 'tv-demo-2025', mediaType: 'tv', title: 'Serie de prueba', year: '2025', quality: '4K', language: 'ES-EN', link: 'https://discord.com/channels/1/2/20' },
+        ],
+      });
+    }
     if (url.pathname === '/api/session') {
       if (route.request().method() === 'DELETE') {
         authenticated = false;
@@ -103,7 +114,14 @@ async function fixtures(page, options = {}) {
         ? route.fulfill({ json: { authenticated: true, premium: Boolean(options.premium), expiresAt: sessionExpiry } })
         : route.fulfill({ status: 401, json: { error: 'Identifícate con Discord.' } });
     }
-    if (url.pathname === '/api/tmdb') return route.fulfill({ json: { tmdbTitle: null, year: '2026', overview: 'Una descripción de prueba.', genres: ['Drama'], rating: '8.0' } });
+    if (url.pathname === '/api/tmdb') {
+      const isTv = url.searchParams.get('type') === 'tv';
+      return route.fulfill({
+        json: isTv
+          ? { tmdbTitle: null, year: '2025', overview: 'Descripción de serie.', genres: ['Ciencia ficción'], rating: '8.5', seasons: 2, episodes: 16 }
+          : { tmdbTitle: null, year: '2026', overview: 'Una descripción de prueba.', genres: ['Drama'], rating: '8.0' },
+      });
+    }
     if (url.pathname === '/api/playback') {
       if (route.request().method() === 'DELETE') return route.fulfill({ status: 204 });
       const grant = `${++issued}`.padStart(43, 'a');
@@ -406,16 +424,89 @@ test.describe('Android live timeline', () => {
 
     await video.evaluate(media => { media.currentTime = 158; media.dispatchEvent(new Event('timeupdate')); });
     await expect(timer).toHaveText('-00:01');
-    await video.evaluate(media => media.dispatchEvent(new Event('emptied')));
+    await video.evaluate(media => { media.dispatchEvent(new Event('emptied')); });
     await expect(timer).toHaveText('--:--');
+    await expect(page.locator('.stream-live-buffer__range')).toHaveCount(0);
   });
+
+  test('renders buffered spans in the Android live timeline and clears them on emptied', async ({ page }) => {
+    await fixtures(page, { premium: true });
+    await page.addInitScript(agent => {
+      Object.defineProperty(navigator, 'userAgent', { value: agent });
+      Object.defineProperty(window, 'MediaSource', { value: undefined });
+      Object.defineProperty(window, 'ManagedMediaSource', { value: undefined });
+      window.liveWindow = [100, 140];
+      window.bufferedRanges = [[110, 130]];
+      Object.defineProperties(HTMLMediaElement.prototype, {
+        currentTime: { get: () => 115, set: () => {} },
+        seekable: { get: () => ({ length: window.liveWindow.length ? 1 : 0, start: () => window.liveWindow[0], end: () => window.liveWindow[1] }) },
+        buffered: { get: () => ({ length: window.bufferedRanges.length, start: index => window.bufferedRanges[index][0], end: index => window.bufferedRanges[index][1] }) },
+        duration: { get: () => Infinity },
+      });
+    }, androidAgent);
+    await page.goto('https://ppstreams.test/directos');
+    const range = page.locator('.stream-live-buffer__range');
+    await expect(range).toHaveCount(1);
+    const style = await range.evaluate(el => ({ left: el.style.left, width: el.style.width }));
+    expect(style).toEqual({ left: '25%', width: '50%' });
+    await page.locator('video').evaluate(media => media.dispatchEvent(new Event('emptied')));
+    await expect(range).toHaveCount(0);
+  });
+
+  test('mobile fullscreen locks landscape orientation and exiting unlocks it', async ({ page }) => {
+    await fixtures(page, { premium: true });
+    await page.addInitScript(agent => {
+      Object.defineProperty(navigator, 'userAgent', { value: agent });
+      window.__orientationCalls = [];
+      Object.defineProperty(screen, 'orientation', {
+        value: {
+          lock: async mode => { window.__orientationCalls.push(`lock:${mode}`); },
+          unlock: () => { window.__orientationCalls.push('unlock'); },
+        },
+        configurable: true,
+      });
+    }, androidAgent);
+    await page.goto('https://ppstreams.test/directos');
+    await expect(page.locator('.stream-player')).toBeVisible();
+    await page.evaluate(() => {
+      const container = document.querySelector('.stream-player');
+      Object.defineProperty(document, 'fullscreenElement', { value: container, configurable: true });
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    await expect.poll(() => page.evaluate(() => window.__orientationCalls)).toContain('lock:landscape');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    await expect.poll(() => page.evaluate(() => window.__orientationCalls)).toContain('unlock');
+  });
+});
+
+test('mid-stream transient 503 retries automatically without showing the error screen', async ({ page }) => {
+  await fixtures(page, { premium: true, desktopHls: true });
+  let hits = 0;
+  await page.route('https://ppstreams.test/api/stream/*/index.m3u8', route => {
+    hits++;
+    if (hits === 1) {
+      return route.fulfill({ contentType: 'application/x-mpegurl', body: '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg1.ts\n' });
+    }
+    if (hits === 2) {
+      return route.fulfill({ status: 503, headers: { 'Retry-After': '0' }, json: { error: 'Verificando el rol de Discord.' } });
+    }
+    return route.fulfill({ contentType: 'application/x-mpegurl', body: '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg2.ts\n' });
+  });
+  await page.goto('https://ppstreams.test/directos');
+  await expect.poll(() => hits).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('catalogue failures are visible and Retry loads the catalogue', async ({ page }) => {
   const errors = await fixtures(page, { libraryStatus: 503, authenticated: false });
   await page.goto('https://ppstreams.test/inicio');
   await expect(page.getByRole('alert')).toContainText('No se pudo cargar la biblioteca');
-  await page.route('https://docs.google.com/**', route => route.fulfill({ contentType: 'text/csv', body: 'Título,Año,Idioma\nPelícula de prueba,2026,""' }));
+  await page.route('https://ppstreams.test/api/library*', route => route.fulfill({
+    json: [{ id: 'movie-demo-2026', mediaType: 'movie', title: 'Película de prueba', year: '2026', quality: 'HD', language: 'ES', link: 'https://discord.com/channels/1/2/10' }],
+  }));
   await page.getByRole('button', { name: 'Reintentar' }).click();
   await expect(page.getByRole('heading', { name: 'Película de prueba' }).first()).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -424,14 +515,34 @@ test('catalogue failures are visible and Retry loads the catalogue', async ({ pa
 
 test('a full local cache does not hide the catalogue, and search does not refetch the entire library', async ({ page }) => {
   const errors = await fixtures(page, { cacheFull: true });
-  let sheetRequests = 0;
-  page.on('request', request => { if (request.url().includes('docs.google.com')) sheetRequests++; });
+  let libraryRequests = 0;
+  page.on('request', request => { if (request.url().includes('/api/library')) libraryRequests++; });
   await page.goto('https://ppstreams.test/inicio');
   await expect(page.getByRole('heading', { name: 'Película de prueba' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Serie de prueba' }).first()).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByPlaceholder('Buscar películas...').first().fill('Película');
+  await page.getByPlaceholder('Buscar películas y series...').first().fill('Película');
   await expect(page.getByText('Resultados de búsqueda', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Película de prueba' }).first()).toBeVisible();
-  expect(sheetRequests).toBe(1);
+  expect(libraryRequests).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('Inicio combines movies and series, Pelis shows only movies, and Series shows Discord links and seasons', async ({ page }) => {
+  const errors = await fixtures(page);
+  await page.goto('https://ppstreams.test/inicio');
+  await expect(page.getByRole('heading', { name: 'Película de prueba' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Serie de prueba' }).first()).toBeVisible();
+
+  await page.getByRole('link', { name: 'PELIS', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: 'Película de prueba' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Serie de prueba' })).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'SERIES', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: 'Serie de prueba' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Película de prueba' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'VER DETALLES' }).click();
+  await expect(page.getByRole('link', { name: 'DESCARGAR A MI BIBLIOTECA' })).toHaveAttribute('href', 'https://discord.com/channels/1/2/20');
+  await expect(page.getByText('2 Temporadas')).toBeVisible();
   expect(errors).toEqual([]);
 });

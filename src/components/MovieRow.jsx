@@ -106,11 +106,16 @@ export default function MovieRow({ title, items, onSelect, onCategoryClick, onTi
               <div key={item.id} className={`snap-start shrink-0 ${cardWidthClasses} relative cursor-pointer group transition-all duration-300 flex flex-col`} onClick={() => onSelect(item)}>
                 <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg border border-white/5 bg-neutral-900 shadow-lg group-hover:scale-105 group-hover:border-[#e5a00d]/50 transition-all duration-300">
                   <LazyImage src={item.image} alt={item.displayTitle || item.title} className="w-full h-full object-cover group-hover:opacity-40" eager={eager} />
+                  {!item.isSaga && item.mediaType === 'tv' && (
+                    <span className="absolute top-2 left-2 z-10 rounded bg-black/75 border border-[#e5a00d]/50 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#e5a00d] backdrop-blur-sm">
+                      {t?.serie || 'SERIE'}
+                    </span>
+                  )}
                   
                   <div className="absolute inset-0 p-2 md:p-4 flex flex-col justify-end opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-gradient-to-t from-black via-transparent to-transparent">
                      <div className="flex flex-col gap-1 md:gap-2 translate-y-4 group-hover:translate-y-0 transition-transform duration-300">
                         <div className="flex items-center gap-1 flex-wrap">
-                            {!item.isSaga && (
+                            {!item.isSaga && item.videoQuality && (
                               <span className={`backdrop-blur-md text-[9px] md:text-xs font-bold px-1.5 py-0.5 rounded flex items-center gap-1 border ${item.videoQuality === '4K' ? 'bg-[#e5a00d]/90 text-black border-[#e5a00d]' : 'bg-white/20 text-white border-white/20'}`}>
                                   <Monitor size={10} /> {item.videoQuality}
                               </span>

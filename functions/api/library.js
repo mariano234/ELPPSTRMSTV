@@ -1,72 +1,81 @@
-import { parseCSV } from '../../shared/csv.js';
+import { parseSheetCsv, parseSheetHtml, SHEET_ID, SHEETS } from '../../shared/library.js';
+
+async function loadTab(mediaType) {
+  const sheet = SHEETS[mediaType];
+  if (!sheet) throw new Error('Tipo de biblioteca inválido.');
+
+  const htmlUrl = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/htmlview/sheet?headers=true&gid=${sheet.gid}`;
+  try {
+    const res = await fetch(htmlUrl, { signal: AbortSignal.timeout(10000) });
+    if (res.ok) {
+      const items = parseSheetHtml(await res.text(), mediaType);
+      if (items.length > 0) return items;
+    }
+  } catch { /* Fall back to CSV export when htmlview is unavailable. */ }
+
+  const csvUrl = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=${sheet.gid}`;
+  const res = await fetch(csvUrl, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error('Fallo en la conexión con el origen de datos.');
+  const items = parseSheetCsv(await res.text(), mediaType);
+  if (!items.length) throw new Error('La biblioteca no contiene datos.');
+  return items;
+}
 
 export async function onRequest(context) {
-    const SHEET_ID = "104RB6GK9_m_nzIakTU3MJLaDJPwt9fYmfHF3ikyixFE";
-    const cache = caches.default;
-    const cacheKey = new Request(context.request.url);
+  const url = new URL(context.request.url);
+  const typeParam = (url.searchParams.get('type') || 'movies').toLowerCase();
+  const forceRefresh = url.searchParams.get('refresh') === 'true';
 
-    let response = await cache.match(cacheKey);
-    if (response) {
-        return response;
+  if (!['movies', 'series', 'all'].includes(typeParam)) {
+    return new Response(JSON.stringify({ error: "Parámetro 'type' inválido." }), {
+      status: 400,
+      headers: {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  }
+
+  const cache = globalThis.caches?.default;
+  const cacheUrl = new URL(context.request.url);
+  cacheUrl.searchParams.delete('refresh');
+  const cacheKey = new Request(cacheUrl.toString());
+
+  if (cache && !forceRefresh) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  }
+
+  try {
+    let items;
+    if (typeParam === 'all') {
+      const [movies, series] = await Promise.all([loadTab('movie'), loadTab('tv')]);
+      items = [...movies, ...series];
+    } else if (typeParam === 'series') {
+      items = await loadTab('tv');
+    } else {
+      items = await loadTab('movie');
     }
 
-    try {
-        const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`);
-        if (!res.ok) throw new Error("Fallo en la conexión con el origen de datos.");
+    const jsonResponse = new Response(JSON.stringify(items), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=1800, s-maxage=1800',
+      },
+    });
 
-        const csvText = await res.text();
-
-        const parsedData = parseCSV(csvText);
-        if (!parsedData.length) throw new Error('La biblioteca no contiene datos.');
-        const headerRowIdx = parsedData.findIndex(row => row.some(c => typeof c === 'string' && (c.toLowerCase().includes('título') || c.toLowerCase().includes('title'))));
-        const validHeaderIdx = headerRowIdx !== -1 ? headerRowIdx : 0;
-
-        const headers = parsedData[validHeaderIdx].map(h => (h || '').toLowerCase().trim().normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
-        const getIdx = (keys) => headers.findIndex(h => keys.some(k => h.includes(k)));
-
-        const idxTitle = getIdx(['titulo', 'title']);
-        if (idxTitle === -1) throw new Error('No se encuentra la columna de títulos.');
-        const idxYear = getIdx(['ano', 'year', 'año']);
-        const idxLang = getIdx(['idioma', 'lenguaje']);
-        const idxQual = getIdx(['calidad']);
-        let idxLink = getIdx(['lnkf', 'link final', 'url final', 'descarga']);
-
-        const rawRows = parsedData.slice(validHeaderIdx + 1).filter(r => r[idxTitle]);
-
-        const items = rawRows.map(row => {
-            let rawLink = '';
-            if (idxLink !== -1 && row[idxLink] && typeof row[idxLink] === 'string' && row[idxLink].trim().includes('http')) {
-                rawLink = row[idxLink];
-            } else {
-                const cellHttp = [...row].reverse().find(c => c && typeof c === 'string' && (c.trim().includes('http') || c.trim().includes('www.')));
-                if (cellHttp) rawLink = cellHttp;
-            }
-            let finalLink = rawLink.trim();
-            if (!finalLink || finalLink.toLowerCase() === 'link' || finalLink.toLowerCase() === 'lnkf') finalLink = '#';
-            else if (finalLink !== '#' && !finalLink.startsWith('http')) finalLink = 'https://' + finalLink;
-
-            return {
-                title: row[idxTitle].trim(),
-                year: row[idxYear] ? row[idxYear].trim() : '?',
-                quality: idxQual !== -1 && row[idxQual] ? row[idxQual].trim() : '',
-                language: idxLang !== -1 && row[idxLang] ? row[idxLang].trim() : 'N/A',
-                link: finalLink
-            };
-        });
-
-        const jsonResponse = new Response(JSON.stringify(items), {
-            status: 200,
-            headers: {
-                "Content-Type": "application/json",
-                "Access-Control-Allow-Origin": "*",
-                "Cache-Control": "public, max-age=3600, s-maxage=3600"
-            }
-        });
-
-        context.waitUntil(cache.put(cacheKey, jsonResponse.clone()));
-        return jsonResponse;
-
-    } catch (error) {
-        return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
-    }
+    if (cache) context.waitUntil(cache.put(cacheKey, jsonResponse.clone()));
+    return jsonResponse;
+  } catch (error) {
+    return new Response(JSON.stringify({ error: error.message }), {
+      status: 500,
+      headers: {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
 }

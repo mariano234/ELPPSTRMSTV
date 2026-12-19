@@ -38,6 +38,9 @@ function discordCredentials(env) {
     return parseCredentials(message.content);
   })();
   cachedDiscordCredentials = { bot, channel, author, until: Date.now() + 15000, result };
+  result.catch(() => {
+    if (cachedDiscordCredentials?.result === result) cachedDiscordCredentials = null;
+  });
   return result;
 }
 
@@ -69,30 +72,56 @@ async function streamCredentials(env, channel, mode) {
   return /^(sin contraseña|sense contrasenya|sen contrasinal|pasahitzik ez)$/i.test(value.trim()) ? '' : value;
 }
 
+function extractCookieHeader(headers) {
+  const rawCookies = typeof headers.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : [headers.get('Set-Cookie')].filter(Boolean);
+  const pairs = rawCookies
+    .map(entry => entry.split(';')[0].trim())
+    .filter(pair => /^[^=\s]+=[^;]*$/.test(pair));
+  return pairs.join('; ');
+}
+
+function checkTransientStatus(response) {
+  if (response.status !== 408 && response.status !== 429 && response.status < 500) return;
+  const raw = (response.headers.get('Retry-After') || '').trim();
+  const parsed = /^\d+$/.test(raw) ? Number(raw) : Math.ceil((Date.parse(raw) - Date.now()) / 1000);
+  const retryAfter = Number.isFinite(parsed) && parsed > 0 ? Math.min(15, parsed) : 5;
+  throw new LiveError(503, 'AngelThump está ocupado. Inténtalo en un momento.', retryAfter);
+}
+
 async function issueToken(env, channel, mode) {
   const premium = mode === 'premium';
   const credential = await streamCredentials(env, channel, mode);
-  const headers = new Headers({ 'Content-Type': 'application/json', Origin: PLAYER_ORIGIN,
-    Referer: `${PLAYER_ORIGIN}/`, identifier: env.ANGELTHUMP_IDENTIFIER || DEFAULT_IDENTIFIER });
-  if (premium) headers.set('Cookie', `angelthump.sid=${credential}`);
+  const baseHeaders = new Headers({
+    'Content-Type': 'application/json',
+    Origin: PLAYER_ORIGIN,
+    Referer: `${PLAYER_ORIGIN}/`,
+  });
+  const tokenHeaders = new Headers(baseHeaders);
+  tokenHeaders.set('identifier', env.ANGELTHUMP_IDENTIFIER || DEFAULT_IDENTIFIER);
+  if (premium) tokenHeaders.set('Cookie', `angelthump.sid=${credential}`);
   else if (credential) {
-    const users = await fetchProvider(`https://api.angelthump.com/v3/users?${new URLSearchParams({ username: channel })}`, { headers });
+    const users = await fetchProvider(`https://api.angelthump.com/v3/users?${new URLSearchParams({ username: channel })}`, { headers: baseHeaders });
+    checkTransientStatus(users);
     if (!users.ok) throw new LiveError(502, 'AngelThump no pudo localizar la emisión.');
     const result = await users.json();
     const id = (Array.isArray(result) ? result : result.data)?.[0]?.id;
     if (typeof id !== 'string' || !id) throw new LiveError(502, 'AngelThump no encontró el canal solicitado.');
     const check = await fetchProvider('https://api.angelthump.com/v3/streams/password', {
-      method: 'POST', headers, body: JSON.stringify({ user_id: id, password: credential }),
+      method: 'POST', headers: baseHeaders, body: JSON.stringify({ user_id: id, password: credential }),
     });
-    if (!check.ok || (await check.json()).error === true) throw new LiveError(502, 'AngelThump rechazó la contraseña del directo.');
-    const session = check.headers.get('Set-Cookie')?.split(';')[0];
-    if (session) headers.set('Cookie', session);
+    checkTransientStatus(check);
+    const verification = await check.json().catch(() => null);
+    if (!check.ok || verification?.error === true) throw new LiveError(502, 'AngelThump rechazó la contraseña del directo.');
+    const session = extractCookieHeader(check.headers);
+    if (session) tokenHeaders.set('Cookie', session);
   }
   const result = await fetchProvider(`https://vigor.angelthump.com/${channel}/token`, {
-    method: 'POST', headers, body: JSON.stringify({ patreon: premium }),
+    method: 'POST', headers: tokenHeaders, body: JSON.stringify({ patreon: premium }),
   });
   if (result.status === 404) throw new LiveError(404, 'La emisión no está disponible.');
-  if (result.status === 429) throw new LiveError(503, 'AngelThump está ocupado. Inténtalo en un momento.', 10);
+  checkTransientStatus(result);
   if (!result.ok) throw new LiveError(502, 'AngelThump rechazó la solicitud de reproducción.');
   const data = await result.json();
   if (typeof data.token !== 'string' || !data.token || data.token.length > 4096) throw new LiveError(502, 'AngelThump no entregó un permiso de reproducción válido.');
@@ -127,13 +156,14 @@ export async function getStreamToken(env, { channel, mode, session_id: sessionId
     const issuedAt = Date.now();
     const version = Math.floor(issuedAt + renewAfter);
     const secret = await seal(env.LIVE_MEDIA_KEY, `stream:${key}`, token);
-    await query(env, `UPDATE live_streams SET sealed_token = ?, renew_at = ?, retry_at = ?, lease_id = NULL, last_failure = NULL
-      WHERE stream_key = ? AND lease_id = ?`, secret, version, issuedAt + Math.min(15000, Math.floor(renewAfter / 2)), key, lease).run();
+    await query(env, `UPDATE live_streams SET sealed_token = ?, renew_at = ?, retry_at = 0, lease_id = NULL, last_failure = NULL
+      WHERE stream_key = ? AND lease_id = ?`, secret, version, key, lease).run();
     return { token, version };
   } catch (error) {
     const status = error instanceof LiveError ? error.status : 502;
+    const cooldown = Math.min(15, Math.max(3, error instanceof LiveError && error.retryAfter ? error.retryAfter : 5));
     await query(env, `UPDATE live_streams SET retry_at = ?, lease_id = NULL, last_failure = ?, sealed_token = NULL, renew_at = 0
-      WHERE stream_key = ? AND lease_id = ?`, Date.now() + 15000, status, key, lease).run();
+      WHERE stream_key = ? AND lease_id = ?`, Date.now() + cooldown * 1000, status, key, lease).run();
     throw error;
   }
 }

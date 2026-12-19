@@ -4,24 +4,27 @@ import { appOrigin, errorResponse, fetchProvider, LiveError, privateHeaders } fr
 import { requirePlayback, streamUrl } from './live-playback.js';
 import { variantHeight } from '../shared/hls-quality.js';
 
-const HOSTS = [
-  'vigor.angelthump.com', 'video-cdn.angelthump.com', 'ams1.angelthump.com',
-  'sfo1.angelthump.com', 'nyc1.angelthump.com', 'fra1.angelthump.com', 'nyc-patreon.angelthump.com',
-];
+const ANGELTHUMP_MEDIA_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.angelthump\.com$/;
 const PLAYLIST_TAGS = new Set(['#EXT-X-MEDIA', '#EXT-X-I-FRAME-STREAM-INF', '#EXT-X-IMAGE-STREAM-INF']);
 const RESOURCE_TAGS = new Set(['#EXT-X-KEY', '#EXT-X-SESSION-KEY', '#EXT-X-MAP', '#EXT-X-PART', '#EXT-X-PRELOAD-HINT']);
 const URI_ATTR = /\bURI="([^"]+)"/g;
 const MAX_MANIFEST = 512 * 1024;
 const masterCache = new Map();
 
+function isAllowedMediaHost(hostname, env) {
+  const host = hostname.toLowerCase();
+  if (host !== 'api.angelthump.com' && ANGELTHUMP_MEDIA_HOST.test(host)) return true;
+  const extra = (env.ANGELTHUMP_MEDIA_HOSTS || '').split(',').map(entry => entry.trim().toLowerCase()).filter(Boolean);
+  return extra.includes(host);
+}
+
 function allowedUrl(value, env, base) {
   let url;
   try { url = new URL(value, base); } catch { throw new LiveError(502, 'AngelThump devolvió una dirección de vídeo inválida.'); }
-  const extra = (env.ANGELTHUMP_MEDIA_HOSTS || '').split(',').map(host => host.trim().toLowerCase());
   if (url.protocol !== 'https:' || url.username || url.password || url.port) {
     throw new LiveError(502, 'El origen de este recurso de vídeo no está autorizado.');
   }
-  if (![...HOSTS, ...extra].includes(url.hostname)) {
+  if (!isAllowedMediaHost(url.hostname, env)) {
     throw new LiveError(502, `El servidor de vídeo ${url.hostname.slice(0, 160)} no está autorizado.`);
   }
   return url;

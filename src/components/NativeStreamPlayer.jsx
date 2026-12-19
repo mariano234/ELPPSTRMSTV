@@ -4,9 +4,20 @@ import { AlertTriangle } from 'lucide-react';
 import { variantHeight } from '../../shared/hls-quality';
 import { requestPlayback, revokePlayback } from '../lib/live';
 import { addLiveTimeline } from '../lib/liveTimeline';
+import { watchFullscreenOrientation } from '../lib/fullscreenOrientation';
 import CastButton from './CastButton';
 import 'plyr/dist/plyr.css';
 import playerIcons from 'plyr/dist/plyr.svg';
+
+const isTransientStatus = code => [408, 429, 500, 503, 504].includes(code);
+
+function parseRetryAfterMs(xhr) {
+  if (!xhr || typeof xhr.getResponseHeader !== 'function') return 0;
+  const raw = (xhr.getResponseHeader('Retry-After') || '').trim();
+  if (!raw) return 0;
+  const seconds = /^\d+$/.test(raw) ? Number(raw) : Math.ceil((Date.parse(raw) - Date.now()) / 1000);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(15000, seconds * 1000) : 0;
+}
 
 function playlistError(details) {
   const xhr = details.networkDetails;
@@ -25,6 +36,7 @@ export default function NativeStreamPlayer({ channel, mode, t, onAccessLost, onS
   const playerRef = useRef(null);
   const [error, setError] = useState(null);
   const [status, setStatus] = useState('Autenticando…');
+  const [notice, setNotice] = useState('');
   const [readySource, setReadySource] = useState(null);
   const [quality, setQuality] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -44,11 +56,14 @@ export default function NativeStreamPlayer({ channel, mode, t, onAccessLost, onS
 
     const fail = message => {
       if (!active) return;
+      clearTimeout(retryTimer);
       setError(message);
       setStatus('');
+      setNotice('');
     };
     const init = async () => {
       setError(null);
+      setNotice('');
       setReadySource(null);
       setQuality(null);
       setStatus('Autenticando…');
@@ -64,6 +79,9 @@ export default function NativeStreamPlayer({ channel, mode, t, onAccessLost, onS
         const native = video.canPlayType('application/vnd.apple.mpegurl');
         const agent = navigator.userAgent;
         const android = /Android/i.test(agent) || navigator.userAgentData?.platform === 'Android';
+        if (android || navigator.maxTouchPoints > 0 || /iPhone|iPad|Mobile/i.test(agent)) {
+          watchFullscreenOrientation(container.closest('.stream-player'), controller.signal);
+        }
         const desktopChromium = !android && /Windows NT|Macintosh|X11/.test(agent) && /\b(?:Chrome|Chromium|Edg)\//.test(agent);
         const preferNative = native && !desktopChromium && !android;
         const [{ default: Plyr }, hlsModule] = await Promise.all([
@@ -111,6 +129,13 @@ export default function NativeStreamPlayer({ channel, mode, t, onAccessLost, onS
           setStatus('');
           video.play().catch(() => { /* Autoplay may require a user gesture. */ });
         };
+        const markHealthy = () => {
+          if (!active) return;
+          networkRetries = 0;
+          mediaRetries = 0;
+          setNotice('');
+        };
+        video.addEventListener('playing', markHealthy, { signal: controller.signal });
         // Safari and TVs with native HLS should use their own media stack.
         if (native && !Hls?.isSupported()) {
           const manifest = await fetch(source, { signal: controller.signal });
@@ -122,6 +147,7 @@ export default function NativeStreamPlayer({ channel, mode, t, onAccessLost, onS
           }
           const heights = [...new Set((await manifest.text()).split(/\r?\n/).map(line => variantHeight(line.trim())).filter(Boolean))];
           if (!active) return;
+          const nativeUrl = new URL(source, window.location.origin).href;
           setupQuality(heights, resolution => {
             const url = new URL(source, window.location.origin);
             if (resolution) url.searchParams.set('quality', resolution);
@@ -130,10 +156,24 @@ export default function NativeStreamPlayer({ channel, mode, t, onAccessLost, onS
             video.src = url.href;
             if (playing) video.play().catch(() => { /* A user gesture may be required. */ });
           });
-          video.addEventListener('error', () => fail('El directo no está disponible o este dispositivo no admite su formato.'), { signal: controller.signal });
+          video.addEventListener('error', () => {
+            if (!active) return;
+            if (player && networkRetries < 3) {
+              const delay = Math.min(5000, 1000 * (++networkRetries));
+              setNotice('Reconectando…');
+              clearTimeout(retryTimer);
+              retryTimer = setTimeout(() => {
+                if (!active) return;
+                video.src = video.src || nativeUrl;
+                video.play().catch(() => { /* Autoplay may require a user gesture. */ });
+              }, delay);
+              return;
+            }
+            fail('El directo no está disponible o este dispositivo no admite su formato.');
+          }, { signal: controller.signal });
           video.addEventListener('loadedmetadata', ready, { once: true, signal: controller.signal });
           retryTimer = setTimeout(() => fail('El directo no responde. Comprueba la conexión y vuelve a intentarlo.'), 20000);
-          video.src = new URL(source, window.location.origin).href;
+          video.src = nativeUrl;
         } else if (Hls?.isSupported()) {
           hls = new Hls({ liveDurationInfinity: android });
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -144,23 +184,42 @@ export default function NativeStreamPlayer({ channel, mode, t, onAccessLost, onS
             });
             ready();
           });
+          hls.on(Hls.Events.FRAG_LOADED, () => {
+            if (player) markHealthy();
+          });
           hls.on(Hls.Events.ERROR, (_event, data) => {
             if (!active || !data.fatal) return;
+            const code = data.response?.code || data.networkDetails?.status;
             const upstreamError = playlistError(data);
-            if ([401, 403].includes(data.response?.code)) {
+            if ([401, 403].includes(code)) {
               hls.stopLoad();
               onAccessLost('El permiso de Directos ha terminado. Vuelve a identificarte con Discord.');
-            } else if (upstreamError) {
-              hls.stopLoad();
-              fail(upstreamError);
-            } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries++ < 2) {
+              return;
+            }
+            const transient = isTransientStatus(code);
+            const canRetryNetwork = data.type === Hls.ErrorTypes.NETWORK_ERROR && (
+              transient || (player && code === 502) || !upstreamError
+            );
+            const maxNetworkRetries = player ? 6 : 3;
+            if (canRetryNetwork && networkRetries < maxNetworkRetries) {
+              const delay = Math.max(parseRetryAfterMs(data.networkDetails), Math.min(5000, 1000 * (networkRetries + 1)));
+              networkRetries++;
+              if (player) setNotice('Reconectando…');
+              else setStatus('Reconectando…');
               clearTimeout(retryTimer);
-              retryTimer = setTimeout(() => { if (active) hls.startLoad(); }, 1000);
-            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries++ < 1) {
+              retryTimer = setTimeout(() => {
+                if (!active) return;
+                if (!player) hls.loadSource(source);
+                else hls.startLoad();
+              }, delay);
+            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 3) {
+              mediaRetries++;
+              if (player) setNotice('Reconectando…');
+              if (mediaRetries === 2) hls.swapAudioCodec();
               hls.recoverMediaError();
             } else {
               hls.stopLoad();
-              fail('No se puede reproducir el directo. El canal puede estar desconectado o la conexión bloqueada.');
+              fail(upstreamError || 'No se puede reproducir el directo. El canal puede estar desconectado o la conexión bloqueada.');
             }
           });
           hls.attachMedia(video);
@@ -194,6 +253,9 @@ export default function NativeStreamPlayer({ channel, mode, t, onAccessLost, onS
         <CastButton channel={channel} mode={mode} quality={quality} onConnected={pauseLocal} onSessionRenewed={onSessionRenewed} t={t} />,
         readySource.castSlot,
       )}
+      {notice && !error && !status && <div role="status" className="absolute top-3 left-3 z-20 pointer-events-none rounded-full bg-black/75 border border-[#e5a00d]/40 px-3 py-1 text-xs font-bold text-[#e5a00d] backdrop-blur-sm">
+        {notice}
+      </div>}
       {status && !error && <div role="status" className="absolute inset-0 flex items-center justify-center bg-black/90 z-20 flex-col gap-4">
         <div className="w-10 h-10 border-4 border-[#e5a00d] border-t-transparent rounded-full animate-spin" />
         <span className="text-[#e5a00d] font-bold text-sm tracking-widest uppercase text-center px-4">{status}</span>

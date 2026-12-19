@@ -2,7 +2,6 @@ import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useSearchParams } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Catalog from './pages/Catalog';
-import Upcoming from './pages/Upcoming';
 
 const Live = lazy(() => import('./pages/Live'));
 
@@ -47,7 +46,7 @@ export default function App() {
           <Route path="/" element={<RootRedirect />} />
           <Route path="/inicio" element={<Catalog appLang={appLang} category="inicio" />} />
           <Route path="/pelis" element={<Catalog appLang={appLang} category="pelis" />} />
-          <Route path="/series" element={<Upcoming appLang={appLang} />} />
+          <Route path="/series" element={<Catalog appLang={appLang} category="series" />} />
           <Route path="/directos" element={<Suspense fallback={<p role="status" className="pt-36 text-center">Cargando Directos…</p>}><Live appLang={appLang} /></Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

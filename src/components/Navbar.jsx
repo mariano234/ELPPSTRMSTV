@@ -45,18 +45,23 @@ export default function Navbar({ appLang, setAppLang }) {
       navigate("/inicio");
   };
 
+  const isActive = (path) => location.pathname.includes(path);
+  const showSearch = isActive('/inicio') || isActive('/pelis') || isActive('/series');
+  const searchBase = isActive('/pelis') ? '/pelis' : isActive('/series') ? '/series' : '/inicio';
+  const searchPlaceholder = isActive('/series') ? t.buscar_series : isActive('/pelis') ? t.buscar : t.buscar_todo;
+
   const handleSearchSubmit = (value) => {
       setLocalQuery(value);
       if (value) {
-          navigate(`/inicio?q=${encodeURIComponent(value)}`);
+          navigate(`${searchBase}?q=${encodeURIComponent(value)}`);
       } else {
-          navigate(`/inicio`);
+          navigate(searchBase);
       }
   };
 
   const clearSearch = () => {
       setLocalQuery("");
-      navigate(`/inicio`);
+      navigate(searchBase);
   };
 
   const toggleMobileSearch = () => {
@@ -67,9 +72,6 @@ export default function Navbar({ appLang, setAppLang }) {
           setIsMobileSearchOpen(true);
       }
   };
-
-  const isActive = (path) => location.pathname.includes(path);
-  const showSearch = isActive('/inicio') || isActive('/pelis');
 
   return (
     <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 w-full ${isScrolled || isMobileSearchOpen ? 'bg-[#141414]/95 backdrop-blur-md shadow-lg' : 'bg-gradient-to-b from-black/90 via-black/50 to-transparent'}`}>
@@ -94,7 +96,7 @@ export default function Navbar({ appLang, setAppLang }) {
               {showSearch && (
                   <div className="hidden lg:block relative group w-64">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-[#e5a00d] transition-colors" size={16} />
-                    <input type="text" placeholder={t.buscar} value={localQuery} onChange={(e) => handleSearchSubmit(e.target.value)} className="bg-neutral-900/60 border border-white/10 rounded-full py-2 pl-9 pr-4 w-full focus:outline-none focus:border-[#e5a00d] focus:bg-black transition-all text-sm backdrop-blur-sm" />
+                    <input type="text" placeholder={searchPlaceholder} value={localQuery} onChange={(e) => handleSearchSubmit(e.target.value)} className="bg-neutral-900/60 border border-white/10 rounded-full py-2 pl-9 pr-4 w-full focus:outline-none focus:border-[#e5a00d] focus:bg-black transition-all text-sm backdrop-blur-sm" />
                   </div>
               )}
 
@@ -130,7 +132,7 @@ export default function Navbar({ appLang, setAppLang }) {
                <div className="w-full animate-in fade-in slide-in-from-right-4 duration-300 mb-2">
                   <div className="relative w-full">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                      <input autoFocus type="text" placeholder={t.buscar} value={localQuery} onChange={(e) => handleSearchSubmit(e.target.value)} className="bg-[#1a1a1c] border border-white/20 rounded-full py-2 pl-9 pr-10 w-full focus:outline-none focus:border-[#e5a00d] text-sm text-white shadow-2xl" />
+                      <input autoFocus type="text" placeholder={searchPlaceholder} value={localQuery} onChange={(e) => handleSearchSubmit(e.target.value)} className="bg-[#1a1a1c] border border-white/20 rounded-full py-2 pl-9 pr-10 w-full focus:outline-none focus:border-[#e5a00d] text-sm text-white shadow-2xl" />
                       {localQuery && (
                           <button onClick={clearSearch} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"><X size={16} /></button>
                       )}

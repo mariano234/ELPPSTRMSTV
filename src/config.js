@@ -1,5 +1,5 @@
 export const SHEET_ID = "104RB6GK9_m_nzIakTU3MJLaDJPwt9fYmfHF3ikyixFE";
-export const CACHE_VERSION = "v2_multilang"; 
+export const CACHE_VERSION = "v3_series_discord"; 
 export const CACHE_TTL = 7 * 24 * 60 * 60 * 1000; 
 export const STREAM_CHANNEL = "elpintaunas"; 
 export const API_BASE = "/api"; 
@@ -80,7 +80,13 @@ export const LANG_TRANSLATIONS = {
 export const UI_TRANSLATIONS = {
   'es': {
     inicio: 'INICIO', pelis: 'PELIS', series: 'SERIES', directos: 'DIRECTOS',
-    buscar: 'Buscar películas...', recomendados: 'Recomendados de hoy',
+    buscar: 'Buscar películas...', buscar_todo: 'Buscar películas y series...', buscar_series: 'Buscar series...',
+    pelicula: 'Película', serie: 'Serie',
+    series_destacadas: 'Series Destacadas', peliculas_destacadas: 'Películas Destacadas',
+    temporada: 'Temporada', temporadas: 'Temporadas',
+    filtro_tipo: '+ Tipo', todos_tipos: 'Películas y Series',
+    sin_items: 'La biblioteca todavía no contiene títulos.',
+    recomendados: 'Recomendados de hoy',
     mejor_valoradas: 'Mejor Valoradas', ultimos: 'Últimos Lanzamientos',
     sagas: 'Sagas y Colecciones', ver_todos: 'Ver todos',
     filtro_genero: '+ Género', filtro_calidad: '+ Calidad', filtro_idioma: '+ Idioma',
@@ -108,7 +114,13 @@ export const UI_TRANSLATIONS = {
   },
   'ca': {
     inicio: 'INICI', pelis: 'PEL·LIS', series: 'SÈRIES', directos: 'DIRECTES',
-    buscar: 'Cercar pel·lícules...', recomendados: 'Recomanats d\'avui',
+    buscar: 'Cercar pel·lícules...', buscar_todo: 'Cercar pel·lícules i sèries...', buscar_series: 'Cercar sèries...',
+    pelicula: 'Pel·lícula', serie: 'Sèrie',
+    series_destacadas: 'Sèries Destacades', peliculas_destacadas: 'Pel·lícules Destacades',
+    temporada: 'Temporada', temporadas: 'Temporades',
+    filtro_tipo: '+ Tipus', todos_tipos: 'Pel·lícules i Sèries',
+    sin_items: 'La biblioteca encara no conté títols.',
+    recomendados: 'Recomanats d\'avui',
     mejor_valoradas: 'Més ben valorades', ultimos: 'Últims Llançaments',
     sagas: 'Sagues i Col·leccions', ver_todos: 'Veure tots',
     filtro_genero: '+ Gènere', filtro_calidad: '+ Qualitat', filtro_idioma: '+ Idioma',
@@ -136,7 +148,13 @@ export const UI_TRANSLATIONS = {
   },
   'gl': {
     inicio: 'INICIO', pelis: 'PELIS', series: 'SERIES', directos: 'DIRECTOS',
-    buscar: 'Buscar...', recomendados: 'Recomendados de hoxe',
+    buscar: 'Buscar...', buscar_todo: 'Buscar películas e series...', buscar_series: 'Buscar series...',
+    pelicula: 'Película', serie: 'Serie',
+    series_destacadas: 'Series Destacadas', peliculas_destacadas: 'Películas Destacadas',
+    temporada: 'Tempada', temporadas: 'Tempadas',
+    filtro_tipo: '+ Tipo', todos_tipos: 'Películas e Series',
+    sin_items: 'A biblioteca aínda non contén títulos.',
+    recomendados: 'Recomendados de hoxe',
     mejor_valoradas: 'Mellor Valoradas', ultimos: 'Últimos Lanzamentos',
     sagas: 'Sagas e Coleccións', ver_todos: 'Ver todos',
     filtro_genero: '+ Xénero', filtro_calidad: '+ Calidade', filtro_idioma: '+ Idioma',
@@ -164,7 +182,13 @@ export const UI_TRANSLATIONS = {
   },
   'eu': {
     inicio: 'HASIERA', pelis: 'FILMAK', series: 'TELESAILAK', directos: 'ZUZENEKOAK',
-    buscar: 'Bilatu...', recomendados: 'Gaurko gomendioak',
+    buscar: 'Bilatu...', buscar_todo: 'Bilatu filmak eta telesailak...', buscar_series: 'Bilatu telesailak...',
+    pelicula: 'Filma', serie: 'Telesaila',
+    series_destacadas: 'Telesail Nabarmenak', peliculas_destacadas: 'Film Nabarmenak',
+    temporada: 'Denboraldia', temporadas: 'Denboraldiak',
+    filtro_tipo: '+ Mota', todos_tipos: 'Filmak eta Telesailak',
+    sin_items: 'Liburutegiak oraindik ez du titulurik.',
+    recomendados: 'Gaurko gomendioak',
     mejor_valoradas: 'Balorazio onenak', ultimos: 'Azken Argitalpenak',
     sagas: 'Sagak eta Bildumak', ver_todos: 'Ikusi guztiak',
     filtro_genero: '+ Generoa', filtro_calidad: '+ Kalitatea', filtro_idioma: '+ Hizkuntza',

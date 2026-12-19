@@ -149,7 +149,14 @@ export async function refreshRole(env, session, now = Date.now()) {
     if (current.checked_until > now) return;
     throw new LiveError(503, 'Verificando el rol de Discord.', 2);
   }
-  if (!await discordRoleAllowed(env, session.user_id)) {
+  let allowed;
+  try {
+    allowed = await discordRoleAllowed(env, session.user_id);
+  } catch (error) {
+    await query(env, 'UPDATE live_sessions SET check_lease_until = 0 WHERE id = ?', session.session_id).run().catch(() => {});
+    throw error;
+  }
+  if (!allowed) {
     await query(env, 'DELETE FROM live_sessions WHERE user_id = ?', session.user_id).run();
     throw new LiveError(403, 'Necesitas el rol de Patreon o Colaborador para ver este directo.');
   }

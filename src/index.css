@@ -25,6 +25,27 @@ body {
 .stream-player .plyr { width: 100%; height: 100%; }
 .stream-player .plyr__video-wrapper { height: 100%; }
 .stream-player .plyr video { width: 100%; height: 100%; object-fit: contain; }
+.stream-player .stream-live-buffer {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    margin-left: calc(var(--plyr-range-thumb-height, 13px) * -0.5);
+    width: calc(100% + var(--plyr-range-thumb-height, 13px));
+    height: var(--plyr-range-track-height, 5px);
+    border-radius: 100px;
+    background: rgba(255, 255, 255, 0.22);
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 1;
+}
+.stream-player .stream-live-buffer__range {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    border-radius: 100px;
+    background: var(--plyr-video-progress-buffered-background, rgba(255, 255, 255, 0.48));
+}
 .stream-player .stream-live-seek { touch-action: none; }
 .stream-cast { position: relative; display: flex; flex: 0 0 auto; }
 .stream-cast .stream-cast__button svg { fill: none; }
