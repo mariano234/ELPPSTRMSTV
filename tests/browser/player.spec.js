@@ -118,7 +118,7 @@ async function fixtures(page, options = {}) {
       const isTv = url.searchParams.get('type') === 'tv';
       return route.fulfill({
         json: isTv
-          ? { tmdbTitle: null, year: '2025', overview: 'Descripción de serie.', genres: ['Ciencia ficción'], rating: '8.5', seasons: 2, episodes: 16 }
+          ? { tmdbTitle: null, year: '2025', overview: 'Descripción de serie.', genres: ['Sci-Fi & Fantasy', 'Action & Adventure'], rating: '8.5', seasons: 2, episodes: 16 }
           : { tmdbTitle: null, year: '2026', overview: 'Una descripción de prueba.', genres: ['Drama'], rating: '8.0' },
       });
     }
@@ -541,8 +541,13 @@ test('Inicio combines movies and series, Pelis shows only movies, and Series sho
   await page.getByRole('link', { name: 'SERIES', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: 'Serie de prueba' }).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Película de prueba' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'VER DETALLES' }).click();
+  await page.getByRole('button', { name: 'Todas las series (1)' }).click();
+  await expect(page.getByRole('heading', { name: 'Todas las series', exact: true })).toBeVisible();
+  await page.getByRole('heading', { name: 'Serie de prueba' }).first().click();
   await expect(page.getByRole('link', { name: 'DESCARGAR A MI BIBLIOTECA' })).toHaveAttribute('href', 'https://discord.com/channels/1/2/20');
   await expect(page.getByText('2 Temporadas')).toBeVisible();
+  await expect(page.locator('span').filter({ hasText: /^Ciencia ficción y Fantasía$/ })).toBeVisible();
+  await expect(page.locator('span').filter({ hasText: /^Acción y Aventura$/ })).toBeVisible();
+  await expect(page.getByText('Sci-Fi & Fantasy')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -1,3 +1,5 @@
+import { translateGenres } from '../../shared/genres.js';
+
 function buildTvCandidates(rawTitle) {
   const base = rawTitle
     .replace(/\(\s*(?:temporada|temp\.?|t)\s*\d+[^)]*\)/gi, '')
@@ -28,6 +30,8 @@ export async function onRequest(context) {
   let fetchLang = lang;
   if (lang === 'ca') fetchLang = 'ca-ES';
   if (lang === 'es') fetchLang = 'es-ES';
+  if (lang === 'gl') fetchLang = 'gl-ES';
+  if (lang === 'eu') fetchLang = 'eu-ES';
   if (lang === 'en') fetchLang = 'en-US';
 
   if (!rawTitle) {
@@ -111,7 +115,7 @@ export async function onRequest(context) {
         result.poster = details.poster_path ? `https://image.tmdb.org/t/p/w500${details.poster_path}` : null;
         result.backdrop = details.backdrop_path ? `https://image.tmdb.org/t/p/w1280${details.backdrop_path}` : null;
         result.rating = details.vote_average ? details.vote_average.toFixed(1) : null;
-        result.genres = details.genres ? details.genres.map(g => g.name) : [];
+        result.genres = details.genres ? translateGenres(details.genres, lang) : [];
         result.seasons = details.number_of_seasons || null;
         result.episodes = details.number_of_episodes || null;
       }
@@ -204,7 +208,7 @@ export async function onRequest(context) {
             backdrop: details.belongs_to_collection.backdrop_path ? `https://image.tmdb.org/t/p/w1280${details.belongs_to_collection.backdrop_path}` : null,
           };
         }
-        if (details.genres) result.genres = details.genres.map(g => g.name);
+        if (details.genres) result.genres = translateGenres(details.genres, lang);
       } else if (isCollectionMatch && collectionData) {
         const cFbLang = lang.startsWith('es') ? 'en-US' : 'es-ES';
         if (!collectionData.overview || !collectionData.poster_path) {

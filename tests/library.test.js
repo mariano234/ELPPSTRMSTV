@@ -1,8 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSheetCsv, parseSheetHtml, unwrapSheetUrl } from '../shared/library.js';
+import { translateGenres } from '../shared/genres.js';
 import { onRequest as libraryHandler } from '../functions/api/library.js';
 import { onRequest as tmdbHandler } from '../functions/api/tmdb.js';
+
+test('translateGenres translates TMDB movie and TV genres by ID and name across languages', () => {
+  assert.deepEqual(
+    translateGenres(['Sci-Fi & Fantasy', 'Action & Adventure', 'War & Politics', 'Kids'], 'es'),
+    ['Ciencia ficción y Fantasía', 'Acción y Aventura', 'Guerra y Política', 'Infantil']
+  );
+  assert.deepEqual(
+    translateGenres([{ id: 10765, name: 'Sci-Fi & Fantasy' }, { id: 10759, name: 'Action & Adventure' }], 'ca'),
+    ['Ciència ficció i Fantasia', 'Acció i Aventura']
+  );
+  assert.deepEqual(
+    translateGenres(['Sci-Fi & Fantasy', 'Action & Adventure'], 'gl'),
+    ['Ciencia ficción e Fantasía', 'Acción e Aventura']
+  );
+  assert.deepEqual(
+    translateGenres(['Sci-Fi & Fantasy', 'Kids'], 'eu'),
+    ['Zientzia fikzioa eta Fantasia', 'Haurrentzako']
+  );
+});
 
 test('unwrapSheetUrl unwraps Google redirects, rejects Dropbox and unsafe schemes', () => {
   assert.equal(
@@ -149,7 +169,7 @@ test('tmdb endpoint searches /search/tv for series, cleans titles and returns se
         poster_path: '/poster.jpg',
         backdrop_path: '/back.jpg',
         vote_average: 7.8,
-        genres: [{ name: 'Drama' }],
+        genres: [{ id: 10765, name: 'Sci-Fi & Fantasy' }, { id: 10759, name: 'Action & Adventure' }],
         number_of_seasons: 3,
         number_of_episodes: 30,
       });
@@ -168,6 +188,7 @@ test('tmdb endpoint searches /search/tv for series, cleans titles and returns se
   assert.equal(data.year, '2014');
   assert.equal(data.seasons, 3);
   assert.equal(data.episodes, 30);
+  assert.deepEqual(data.genres, ['Ciencia ficción y Fantasía', 'Acción y Aventura']);
   assert.ok(requested.some(u => u.pathname === '/3/search/tv' && u.searchParams.get('query') === 'The Flash'));
 
   const res2 = await tmdbHandler({

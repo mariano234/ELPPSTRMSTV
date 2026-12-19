@@ -1,5 +1,5 @@
 export const SHEET_ID = "104RB6GK9_m_nzIakTU3MJLaDJPwt9fYmfHF3ikyixFE";
-export const CACHE_VERSION = "v3_series_discord"; 
+export const CACHE_VERSION = "v4_series_genres"; 
 export const CACHE_TTL = 7 * 24 * 60 * 60 * 1000; 
 export const STREAM_CHANNEL = "elpintaunas"; 
 export const API_BASE = "/api"; 
@@ -86,6 +86,7 @@ export const UI_TRANSLATIONS = {
     temporada: 'Temporada', temporadas: 'Temporadas',
     filtro_tipo: '+ Tipo', todos_tipos: 'Películas y Series',
     sin_items: 'La biblioteca todavía no contiene títulos.',
+    ver_todas_series: 'Todas las series', ver_todas_pelis: 'Todas las películas', ver_todo_catalogo: 'Todo el catálogo',
     recomendados: 'Recomendados de hoy',
     mejor_valoradas: 'Mejor Valoradas', ultimos: 'Últimos Lanzamientos',
     sagas: 'Sagas y Colecciones', ver_todos: 'Ver todos',
@@ -120,6 +121,7 @@ export const UI_TRANSLATIONS = {
     temporada: 'Temporada', temporadas: 'Temporades',
     filtro_tipo: '+ Tipus', todos_tipos: 'Pel·lícules i Sèries',
     sin_items: 'La biblioteca encara no conté títols.',
+    ver_todas_series: 'Totes les sèries', ver_todas_pelis: 'Totes les pel·lícules', ver_todo_catalogo: 'Tot el catàleg',
     recomendados: 'Recomanats d\'avui',
     mejor_valoradas: 'Més ben valorades', ultimos: 'Últims Llançaments',
     sagas: 'Sagues i Col·leccions', ver_todos: 'Veure tots',
@@ -154,6 +156,7 @@ export const UI_TRANSLATIONS = {
     temporada: 'Tempada', temporadas: 'Tempadas',
     filtro_tipo: '+ Tipo', todos_tipos: 'Películas e Series',
     sin_items: 'A biblioteca aínda non contén títulos.',
+    ver_todas_series: 'Todas as series', ver_todas_pelis: 'Todas as películas', ver_todo_catalogo: 'Todo o catálogo',
     recomendados: 'Recomendados de hoxe',
     mejor_valoradas: 'Mellor Valoradas', ultimos: 'Últimos Lanzamentos',
     sagas: 'Sagas e Coleccións', ver_todos: 'Ver todos',
@@ -188,6 +191,7 @@ export const UI_TRANSLATIONS = {
     temporada: 'Denboraldia', temporadas: 'Denboraldiak',
     filtro_tipo: '+ Mota', todos_tipos: 'Filmak eta Telesailak',
     sin_items: 'Liburutegiak oraindik ez du titulurik.',
+    ver_todas_series: 'Telesail guztiak', ver_todas_pelis: 'Film guztiak', ver_todo_catalogo: 'Katalogo osoa',
     recomendados: 'Gaurko gomendioak',
     mejor_valoradas: 'Balorazio onenak', ultimos: 'Azken Argitalpenak',
     sagas: 'Sagak eta Bildumak', ver_todos: 'Ikusi guztiak',

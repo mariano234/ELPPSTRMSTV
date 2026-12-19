@@ -2,6 +2,7 @@ import React, { useState, useEffect, useEffectEvent, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Film, Tv, Info, Grid, List as ListIcon, Filter, Monitor, ArrowDownWideNarrow, X, AlertTriangle, Layers, Star, Download, ChevronLeft, ChevronRight } from 'lucide-react';
 import { UI_TRANSLATIONS, CACHE_VERSION, CACHE_TTL } from '../config';
+import { translateGenres } from '../../shared/genres.js';
 import { fetchLibrary, formatVideoQuality, translateLangs, fetchTMDB, shuffleArray } from '../utils';
 import MovieRow from '../components/MovieRow';
 import LazyImage from '../components/LazyImage';
@@ -148,9 +149,18 @@ export default function Catalog({ appLang, category = 'inicio' }) {
         // 2. SINCRONIZACIÓN INTELIGENTE: Si la biblioteca es idéntica y la caché sirve, cargamos al instante
         if (cachedData && cachedData.hash === currentHash && (Date.now() - cachedData.timestamp < CACHE_TTL) && !isRefresh) {
           if (cachedData.items && cachedData.items.length > 0) {
-            const sagasCached = cachedData.sagas || buildSagas(cachedData.items);
-            memoryCache.set(appLang, { hash: currentHash, items: cachedData.items, sagas: sagasCached });
-            setCatalog({ items: cachedData.items, sagas: sagasCached, loading: false, error: null });
+            const normalizedItems = cachedData.items.map(entry => ({
+              ...entry,
+              genres: entry.genres?.length ? translateGenres(entry.genres, appLang) : ['Otros'],
+            }));
+            const sagasCached = cachedData.sagas
+              ? cachedData.sagas.map(saga => ({
+                ...saga,
+                genres: saga.genres?.length ? translateGenres(saga.genres, appLang) : ['Otros'],
+              }))
+              : buildSagas(normalizedItems);
+            memoryCache.set(appLang, { hash: currentHash, items: normalizedItems, sagas: sagasCached });
+            setCatalog({ items: normalizedItems, sagas: sagasCached, loading: false, error: null });
             return;
           }
         }
@@ -182,7 +192,7 @@ export default function Catalog({ appLang, category = 'inicio' }) {
               videoQuality: formatVideoQuality(entry.quality || ''),
               language: entry.language ? translateLangs(entry.language, appLang) : 'N/A',
               link: finalLink,
-              genres: tmdb?.genres?.length ? tmdb.genres : ['Otros'],
+              genres: tmdb?.genres?.length ? translateGenres(tmdb.genres, appLang) : ['Otros'],
               collection: mediaType === 'movie' ? (tmdb?.collection || null) : null,
               rating: tmdb?.rating || 'N/A',
               seasons: mediaType === 'tv' ? (tmdb?.seasons || null) : null,
@@ -252,6 +262,21 @@ export default function Catalog({ appLang, category = 'inicio' }) {
       next.delete('v');
       return next;
     }, { replace: true });
+  };
+
+  const allCatalogLabel = category === 'series'
+    ? t.ver_todas_series
+    : category === 'pelis'
+      ? t.ver_todas_pelis
+      : t.ver_todo_catalogo;
+
+  const openAllCatalog = () => {
+    const icon = category === 'series'
+      ? <Tv size={22} />
+      : category === 'pelis'
+        ? <Film size={22} />
+        : <Grid size={22} />;
+    updateUi({ selectedCategory: { title: allCatalogLabel, items: scopedItems, icon } });
   };
 
   const categoriesData = useMemo(() => {
@@ -577,9 +602,18 @@ export default function Catalog({ appLang, category = 'inicio' }) {
             <p className="text-gray-200 text-sm sm:text-base md:text-base lg:text-lg font-normal mb-6 md:mb-8 max-w-[95%] md:max-w-2xl lg:max-w-3xl leading-relaxed drop-shadow-lg line-clamp-3 md:line-clamp-4">
               {heroItem.description}
             </p>
-            <button onClick={() => openModal(heroItem)} className="flex items-center justify-center gap-2 md:gap-3 bg-[#e5a00d] hover:bg-[#c9890a] text-black font-extrabold py-3 md:py-4 px-8 md:px-10 rounded-full transition-all hover:scale-105 shadow-[0_0_20px_rgba(229,160,13,0.3)] w-max text-xs md:text-base">
-              <Info size={20} /> {t.ver_detalles}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button onClick={() => openModal(heroItem)} className="flex items-center justify-center gap-2 md:gap-3 bg-[#e5a00d] hover:bg-[#c9890a] text-black font-extrabold py-3 md:py-4 px-8 md:px-10 rounded-full transition-all hover:scale-105 shadow-[0_0_20px_rgba(229,160,13,0.3)] w-max text-xs md:text-base">
+                <Info size={20} /> {t.ver_detalles}
+              </button>
+              <button
+                type="button"
+                onClick={openAllCatalog}
+                className="flex items-center justify-center gap-2 bg-white/10 hover:bg-white/20 text-white font-bold py-3 md:py-4 px-6 md:px-8 rounded-full border border-white/20 backdrop-blur-md transition-all hover:scale-105 w-max text-xs md:text-base"
+              >
+                <Grid size={18} /> {allCatalogLabel} ({scopedItems.length})
+              </button>
+            </div>
           </div>
         </div>
       )}
